@@ -7,6 +7,14 @@ ARGV3=$3 # Third argument is Plugin installation folder
 ARGV4=$4 # Forth argument is Plugin version
 ARGV5=$5 # Fifth argument is Base folder of LoxBerry
 
+# Do not bring back an empty or damaged docker-compose.yml (issue #9). The new
+# default file is already installed.
+OLDCOMPOSE="/tmp/${ARGV1}_upgrade/config/$ARGV3/docker-compose.yml"
+if [ -f "$OLDCOMPOSE" ] && ! grep -q "^[[:space:]]*image:[[:space:]]*[^[:space:]]" "$OLDCOMPOSE"; then
+	echo "<WARNING> The existing docker-compose.yml is empty or damaged. Using the default file."
+	rm -f "$OLDCOMPOSE"
+fi
+
 echo "<INFO> Copy back existing config files"
 cp -p -v -r /tmp/$ARGV1\_upgrade/config/$ARGV3/* $ARGV5/config/plugins/$ARGV3/ 
 
