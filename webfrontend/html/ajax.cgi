@@ -126,15 +126,17 @@ if( $q->{action} eq "saveasettings" ) {
 			# Save version to docker-compose.yml if provided and valid
 			if ( defined $q->{version} && $q->{version} =~ /^[\w.\-]+$/ ) {
 				my $compose = LoxBerry::System::read_file("$lbpconfigdir/docker-compose.yml");
-				if ( $compose ) {
+				if ( !defined $compose || $compose !~ m{^\s*image:\s*\S}m ) {
+					$error = "docker-compose.yml is empty or damaged. Install the plugin update again to restore it.";
+				} else {
 					# Replace the tag only - independent of the image repo, so this
 					# keeps working if the upstream project is renamed again.
 					my (undef, $oldversion) = _as_image();
 					$compose =~ s{^(\s*image:\s*[^\s:]+):\S+}{$1:$q->{version}}m;
-					LoxBerry::System::write_file("$lbpconfigdir/docker-compose.yml", $compose);
+					$error = _write_compose($compose);
 					# A version change only takes effect once the container is recreated; recreate it
 					# (only when the tag actually changed and the service runs internally).
-					if ( (!defined $oldversion || $oldversion ne $q->{version}) && (!defined $q->{internal} || $q->{internal} ne '0') ) {
+					if ( !$error && (!defined $oldversion || $oldversion ne $q->{version}) && (!defined $q->{internal} || $q->{internal} ne '0') ) {
 						system("$lbpbindir/as_watchdog.pl --action=restart --verbose=0 > /dev/null 2>&1 &");
 					}
 				}
@@ -179,6 +181,26 @@ sub _as_image {
 	my ($repo, $tag)  = $compose =~ m{^\s*image:\s*([^\s:]+):(\S+)}m;
 	my ($container)   = $compose =~ m{^\s*container_name:\s*(\S+)}m;
 	return ( $repo // 'ghcr.io/sonn-audio/core', $tag // '', $container // 'sonn-core' );
+}
+
+# Replace docker-compose.yml only after the new content is completely on disk.
+# LoxBerry::System::write_file() empties the file first and does not report a
+# failed write, so a full disk left an empty file behind (issue #9).
+# Returns undef on success, otherwise the error text.
+sub _write_compose {
+	my ($content) = @_;
+	my $file = "$lbpconfigdir/docker-compose.yml";
+	my $tmp  = "$file.tmp";
+	my $ok   = open( my $fh, '>', $tmp );
+	if ( $ok ) {
+		$ok = print {$fh} $content;
+		$ok = close($fh) && $ok;
+	}
+	$ok = $ok && rename( $tmp, $file );
+	return undef if $ok;
+	my $reason = $!;
+	unlink $tmp;
+	return "Could not save docker-compose.yml: $reason";
 }
 
 sub _cleanup_old_images {
